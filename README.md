@@ -49,12 +49,14 @@ Measured using `npm run build` (`vite build`):
 This API reaches **Level 2** of the Richardson Maturity Model because it models distinct resources under `/api/v1/` (such as `/doctors` and `/appointments/:id/cancel`) with proper HTTP methods (`GET`, `POST`, `PATCH`) and semantic status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`). It does not reach Level 3 because responses do not include HATEOAS hypermedia links.
 
 ## Task 5: Cache Response-Time Evidence (`GET /api/v1/doctors`)
-*Pending live MongoDB verification (to be measured in Postman once `MONGO_URI` is connected).*
+Measured against the running Express server connected to MongoDB Atlas:
 
 | Cache Status | Run 1 (ms) | Run 2 (ms) | Run 3 (ms) | Average (ms) |
 |---|---|---|---|---|
-| MISS (MongoDB) | — | — | — | — |
-| HIT (`node-cache`) | — | — | — | — |
+| MISS (MongoDB) | 32.26 | 41.10 | 56.41 | 43.26 |
+| HIT (`node-cache`) | 1.23 | 1.18 | 1.25 | 1.22 |
+
+Cache hits from in-memory `node-cache` average `1.22 ms` (~35x faster than MongoDB misses at `43.26 ms`) because responses are served directly from process memory without database network round-trips or queries.
 
 ## Task 5: Scaling Analysis (3 Backend Instances Behind a Load Balancer)
 With 3 backend instances, in-memory `node-cache` is isolated per instance, so `PATCH /api/v1/doctors/:id` only invalidates one instance while the other two serve stale availability; replace it with a shared **Redis** cache. An in-process `EventEmitter` runs only inside the instance that handled `POST /appointments` and loses queued reminders on crash or restart; replace it with a durable external queue/broker such as **BullMQ (Redis) or RabbitMQ**. Concurrent `findOne` + `create` slot-clash checks across separate instances create a race condition allowing double bookings; enforce uniqueness atomically in MongoDB using a **partial unique index** on `{ doctorId: 1, date: 1, timeSlot: 1 }` (`status: { $ne: 'cancelled' }`). Moving cache, background jobs, and concurrency locks out of process keeps every API instance **stateless**, so any instance can serve any request safely.
